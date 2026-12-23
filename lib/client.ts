@@ -15,7 +15,8 @@ export async function api(path: string, key: string, body: unknown, signal?: Abo
       await new Promise((r) => setTimeout(r, 1000 * Math.min(data.retryAfter ?? 20, 65)));
       continue;
     }
-    throw new Error(data.error || `Erro ${res.status}`);
+    const slow = res.status === 504 ? "O Gemini demorou demais para responder. Tente de novo." : "";
+    throw new Error(data.error || slow || `Erro ${res.status}`);
   }
 }
 

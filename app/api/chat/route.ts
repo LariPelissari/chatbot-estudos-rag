@@ -32,8 +32,13 @@ export async function POST(req: Request) {
   const res = await generate(
     "streamGenerateContent?alt=sse",
     key,
-    { systemInstruction: { parts: [{ text: SYSTEM }] }, contents },
+    {
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents,
+      generationConfig: { thinkingConfig: { thinkingLevel: "low" } },
+    },
     req.signal,
+    17_000,
   );
   if (!res.ok || !res.body) return geminiError(res);
 
