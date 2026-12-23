@@ -1,0 +1,34 @@
+// Só roda no servidor (rotas /api).
+export const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || "gemini-3.8-flash";
+export const EMBED_MODEL = "gemini-embedding-2";
+export const EMBED_DIMS = 768;
+const BASE = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta";
+
+export function fail(message: string, status: number, retryAfter?: number) {
+  return Response.json({ error: message, retryAfter }, { status });
+}
+
+export function getKey(req: Request) {
+  return req.headers.get("x-gemini-key")?.trim() || process.env.GEMINI_API_KEY || "";
+}
+
+export async function gemini(path: string, key: string, body: unknown, signal?: AbortSignal) {
+  return fetch(`${BASE}/models/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+export async function geminiError(res: Response) {
+  const data = await res.json().catch(() => null);
+  const detail: string = data?.error?.message ?? "";
+  const delay = data?.error?.details?.find((d: { retryDelay?: string }) => d.retryDelay)?.retryDelay;
+  const retryAfter = delay ? Math.ceil(parseFloat(delay)) : undefined;
+  if (res.status === 429) return fail("Limite de uso do Gemini atingido. Aguarde um pouco e tente de novo.", 429, retryAfter);
+  if (res.status === 401 || res.status === 403 || /api key/i.test(detail))
+    return fail("Chave da API recusada. Confira sua Gemini API Key.", 401);
+  console.error("Gemini", res.status, detail);
+  return fail(`O Gemini respondeu com erro ${res.status}. ${detail.slice(0, 200)}`, 502, retryAfter);
+}
