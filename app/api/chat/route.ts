@@ -1,4 +1,4 @@
-import { CHAT_MODEL, fail, gemini, geminiError, getKey } from "@/lib/gemini";
+import { fail, generate, geminiError, getKey } from "@/lib/gemini";
 
 export const maxDuration = 60;
 
@@ -29,8 +29,8 @@ export async function POST(req: Request) {
     { role: "user", parts: [{ text: `TRECHOS:\n${context}\n\nPERGUNTA: ${question}` }] },
   ];
 
-  const res = await gemini(
-    `${CHAT_MODEL}:streamGenerateContent?alt=sse`,
+  const res = await generate(
+    "streamGenerateContent?alt=sse",
     key,
     { systemInstruction: { parts: [{ text: SYSTEM }] }, contents },
     req.signal,
