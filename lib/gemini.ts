@@ -1,5 +1,7 @@
 // Só roda no servidor (rotas /api).
 export const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || "gemini-3.8-flash";
+// Usados quando o principal está sobrecarregado.
+const FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"];
 export const EMBED_MODEL = "gemini-embedding-2";
 export const EMBED_DIMS = 768;
 const BASE = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta";
@@ -21,6 +23,18 @@ export async function gemini(path: string, key: string, body: unknown, signal?: 
   });
 }
 
+// Tenta o modelo principal duas vezes e depois os reservas.
+export async function generate(action: string, key: string, body: unknown, signal?: AbortSignal) {
+  const first = await gemini(`${CHAT_MODEL}:${action}`, key, body, signal);
+  if (first.ok || ![500, 503].includes(first.status)) return first;
+  await new Promise((r) => setTimeout(r, 1500));
+  for (const model of [CHAT_MODEL, ...FALLBACK_MODELS]) {
+    const res = await gemini(`${model}:${action}`, key, body, signal);
+    if (res.ok) return res;
+  }
+  return first;
+}
+
 export async function geminiError(res: Response) {
   const data = await res.json().catch(() => null);
   const detail: string = data?.error?.message ?? "";
@@ -30,5 +44,6 @@ export async function geminiError(res: Response) {
   if (res.status === 401 || res.status === 403 || /api key/i.test(detail))
     return fail("Chave da API recusada. Confira sua Gemini API Key.", 401);
   console.error("Gemini", res.status, detail);
+  if (res.status === 503) return fail("O Gemini está sobrecarregado agora. Aguarde um minuto e tente de novo.", 503);
   return fail(`O Gemini respondeu com erro ${res.status}. ${detail.slice(0, 200)}`, 502, retryAfter);
 }
