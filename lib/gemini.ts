@@ -23,16 +23,29 @@ export async function gemini(path: string, key: string, body: unknown, signal?: 
   });
 }
 
-// Tenta o modelo principal duas vezes e depois os reservas.
-export async function generate(action: string, key: string, body: unknown, signal?: AbortSignal) {
-  const first = await gemini(`${CHAT_MODEL}:${action}`, key, body, signal);
-  if (first.ok || ![500, 503].includes(first.status)) return first;
-  await new Promise((r) => setTimeout(r, 1500));
-  for (const model of [CHAT_MODEL, ...FALLBACK_MODELS]) {
-    const res = await gemini(`${model}:${action}`, key, body, signal);
-    if (res.ok) return res;
+// Tenta o modelo principal e depois os reservas. Com `timeout`, desiste de um modelo
+// que demora a começar a responder; o limite não interrompe a resposta já iniciada.
+export async function generate(action: string, key: string, body: unknown, signal?: AbortSignal, timeout?: number) {
+  const models = [CHAT_MODEL, ...(timeout ? [] : [CHAT_MODEL]), ...FALLBACK_MODELS];
+  let failure: Response | undefined;
+  for (const [i, model] of models.entries()) {
+    const slow = new AbortController();
+    const timer = timeout ? setTimeout(() => slow.abort(), timeout) : undefined;
+    try {
+      const signals = signal ? [signal, slow.signal] : [slow.signal];
+      const res = await gemini(`${model}:${action}`, key, body, AbortSignal.any(signals));
+      if (res.ok) return res;
+      // Chave recusada, limite de uso etc.: trocar de modelo não resolve.
+      if (i === 0 && ![500, 503].includes(res.status)) return res;
+      failure ??= res;
+    } catch (e) {
+      if (!slow.signal.aborted) throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!timeout && i === 0) await new Promise((r) => setTimeout(r, 1500));
   }
-  return first;
+  return failure ?? Response.json({ error: { message: "timeout" } }, { status: 503 });
 }
 
 export async function geminiError(res: Response) {
